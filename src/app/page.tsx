@@ -4,6 +4,8 @@ import { useState } from 'react';
 
 export default function Home() {
   const [facebookLinks, setFacebookLinks] = useState('');
+  const [viaFbRaw, setViaFbRaw] = useState('');
+  const [viaFbReduced, setViaFbReduced] = useState('');
   const [results, setResults] = useState<Array<{link: string, id: string, error?: string}>>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [progress, setProgress] = useState('');
@@ -86,6 +88,72 @@ export default function Home() {
     setIsLoading(false);
   };
 
+  // Convert lines from via_fb.txt style to via_fb_rut_gon.txt style
+  const convertViaFbToReduced = () => {
+    if (!viaFbRaw.trim()) {
+      alert('Vui lòng nhập dữ liệu từ via_fb.txt');
+      return;
+    }
+
+    const allowedKeys = new Set(['wd', 'datr', 'fr', 'sb', 'xs', 'pas', 'ps_l', 'ps_n', 'c_user']);
+
+    const lines = viaFbRaw
+      .split('\n')
+      .map(l => l.trim())
+      .filter(l => l.length > 0);
+
+    const reduced = lines.map(line => {
+      // Expect format: userId|shortCode|cookies...|
+      const parts = line.split('|');
+      // Tolerate missing trailing '|'
+      const userId = parts[0]?.trim() || '';
+      let cookiesSection = '';
+      if (parts.length >= 3) {
+        // Everything after the second pipe until the last pipe belongs to cookies
+        // Some lines may include extra pipes inside c_user value; we will join from index 2 to end and then strip trailing pipe
+        cookiesSection = parts.slice(2).join('|');
+        if (cookiesSection.endsWith('|')) cookiesSection = cookiesSection.slice(0, -1);
+      } else {
+        // If the line seems already reduced (no pipes like the source), treat all as cookie section
+        cookiesSection = line;
+      }
+
+      // Parse cookie pairs split by ';' (preserve original order)
+      const tokens = cookiesSection
+        .split(';')
+        .map(s => s.trim())
+        .filter(s => s.length > 0);
+
+      const outputTokens: string[] = [];
+      let hadCUser = false;
+
+      for (const token of tokens) {
+        const eqIdx = token.indexOf('=');
+        if (eqIdx === -1) continue;
+        const key = token.slice(0, eqIdx).trim();
+        const value = token.slice(eqIdx + 1).trim();
+        if (!allowedKeys.has(key)) continue;
+
+        if (key === 'c_user') {
+          hadCUser = true;
+          const val = userId || value;
+          if (val) outputTokens.push(`c_user=${val}`);
+        } else {
+          outputTokens.push(`${key}=${value}`);
+        }
+      }
+
+      if (!hadCUser) {
+        const val = userId;
+        if (val) outputTokens.push(`c_user=${val}`);
+      }
+
+      return outputTokens.join('; ');
+    }).join('\n');
+
+    setViaFbReduced(reduced);
+  };
+
   const handleCopyToClipboard = (text: string) => {
     navigator.clipboard.writeText(text).then(() => {
       alert('Đã copy vào clipboard!');
@@ -105,64 +173,102 @@ export default function Home() {
           <div className="space-y-6">
             {/* Input Section */}
             <div className="bg-gray-50 rounded-lg p-6">
-              <label htmlFor="facebook-links" className="block text-sm font-semibold text-gray-800 mb-2">
-                Nhập link Facebook (mỗi link một dòng):
-              </label>
-              <div className="space-y-3">
-                <textarea
-                  id="facebook-links"
-                  value={facebookLinks}
-                  onChange={(e) => setFacebookLinks(e.target.value)}
-                  placeholder={`https://www.facebook.com/share/1CgLQCh3nd/?mibextid=wwXIfr
-https://www.facebook.com/share/1FLqsqmrvn/?mibextid=wwXIfr
-https://www.facebook.com/share/1FoQDMH1Ew/?mibextid=wwXIfr`}
-                  rows={6}
-                  className="w-full px-4 py-3 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent font-mono text-sm text-gray-800 bg-white"
-                />
-                
-                {/* Format Settings */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label htmlFor="prefix-value" className="block text-sm font-semibold text-gray-700 mb-1">
-                      Prefix (2112):
-                    </label>
-                    <input
-                      id="prefix-value"
-                      type="text"
-                      value={prefixValue}
-                      onChange={(e) => setPrefixValue(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm text-black "
-                      placeholder="2112"
-                    />
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                {/* Left: Facebook links */}
+                <div>
+                  <label htmlFor="facebook-links" className="block text-sm font-semibold text-gray-800 mb-2">
+                    Nhập link Facebook (mỗi link một dòng hoặc nhiều link trên 1 dòng, cách nhau bởi xuống dòng):
+                  </label>
+                  <textarea
+                    id="facebook-links"
+                    value={facebookLinks}
+                    onChange={(e) => setFacebookLinks(e.target.value)}
+                    placeholder={`https://www.facebook.com/share/1CgLQCh3nd/?mibextid=wwXIfr\nhttps://www.facebook.com/share/1FLqsqmrvn/?mibextid=wwXIfr\nhttps://www.facebook.com/share/1FoQDMH1Ew/?mibextid=wwXIfr`}
+                    rows={8}
+                    className="w-full px-4 py-3 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent font-mono text-sm text-gray-800 bg-white"
+                  />
+
+                  {/* Format Settings */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-3">
+                    <div>
+                      <label htmlFor="prefix-value" className="block text-sm font-semibold text-gray-700 mb-1">
+                        Prefix (2112):
+                      </label>
+                      <input
+                        id="prefix-value"
+                        type="text"
+                        value={prefixValue}
+                        onChange={(e) => setPrefixValue(e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm text-black "
+                        placeholder="2112"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="suffix-value" className="block text-sm font-semibold text-gray-700 mb-1">
+                        Suffix (5000):
+                      </label>
+                      <input
+                        id="suffix-value"
+                        type="text"
+                        value={suffixValue}
+                        onChange={(e) => setSuffixValue(e.target.value)}
+                        className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm text-black"
+                        placeholder="5000"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label htmlFor="suffix-value" className="block text-sm font-semibold text-gray-700 mb-1">
-                      Suffix (5000):
-                    </label>
-                    <input
-                      id="suffix-value"
-                      type="text"
-                      value={suffixValue}
-                      onChange={(e) => setSuffixValue(e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent text-sm text-black"
-                      placeholder="5000"
-                    />
-                  </div>
+                  <button
+                    onClick={handleProcessLinks}
+                    disabled={isLoading}
+                    className="w-full mt-3 px-6 py-3 bg-blue-600 text-white rounded-md hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed font-medium"
+                  >
+                    {isLoading ? 'Đang xử lý...' : `Lấy ID cho ${facebookLinks.split('\n').filter(l => l.trim()).length} link`}
+                  </button>
+                  {progress && (
+                    <div className="text-center text-sm text-blue-600 font-medium mt-2">
+                      {progress}
+                    </div>
+                  )}
                 </div>
-                <button
-                  onClick={handleProcessLinks}
-                  disabled={isLoading}
-                  className="w-full px-6 py-3 bg-blue-600 text-white rounded-md hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition-colors disabled:opacity-50 disabled:cursor-not-allowed font-medium"
-                >
-                  {isLoading ? 'Đang xử lý...' : `Lấy ID cho ${facebookLinks.split('\n').filter(l => l.trim()).length} link`}
-                </button>
-                
-                {/* Progress indicator */}
-                {progress && (
-                  <div className="text-center text-sm text-blue-600 font-medium">
-                    {progress}
+
+                {/* Right: via_fb converter */}
+                <div>
+                  <label htmlFor="viafb-raw" className="block text-sm font-semibold text-gray-800 mb-2">
+                    Dán nội dung từ via fb (mỗi dòng 1 bản ghi):
+                  </label>
+                  <textarea
+                    id="viafb-raw"
+                    value={viaFbRaw}
+                    onChange={(e) => setViaFbRaw(e.target.value)}
+                    placeholder={`61582912718551|XQ...|wd=...; datr=...; fr=...; sb=...; xs=...; pas=61582912718551:...; c_user=61582912718551|EAAAA...|\n61583087010374|Qm...|wd=...; datr=...; sb=...; xs=...; c_user=61583087010374|EAAAA...|`}
+                    rows={8}
+                    className="w-full px-4 py-3 border border-gray-300 rounded-md focus:ring-2 focus:ring-blue-500 focus:border-transparent font-mono text-sm text-gray-800 bg-white"
+                  />
+                  <div className="flex items-center gap-3 mt-3">
+                    <button
+                      onClick={convertViaFbToReduced}
+                      className="px-5 py-2 bg-indigo-600 text-white rounded-md hover:bg-indigo-700 focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 transition-colors text-sm font-medium"
+                    >
+                      Chuyển sang via fb rut gọn
+                    </button>
+                    {viaFbReduced && (
+                      <button
+                        onClick={() => handleCopyToClipboard(viaFbReduced)}
+                        className="px-4 py-2 bg-gray-800 text-white rounded-md hover:bg-gray-900 transition-colors text-sm font-medium"
+                      >
+                        Copy kết quả
+                      </button>
+                    )}
                   </div>
-                )}
+                  {viaFbReduced && (
+                    <textarea
+                      value={viaFbReduced}
+                      readOnly
+                      rows={8}
+                      className="w-full mt-3 px-4 py-3 bg-white border border-indigo-300 rounded-md font-mono text-sm text-gray-800 resize-none overflow-y-auto"
+                    />
+                  )}
+                </div>
               </div>
             </div>
 
