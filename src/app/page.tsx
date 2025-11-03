@@ -103,16 +103,37 @@ export default function Home() {
       .filter(l => l.length > 0);
 
     const reduced = lines.map(line => {
-      // Expect format: userId|shortCode|cookies...|
+      // Expect format: userId|shortCode|cookies...|token|
       const parts = line.split('|');
-      // Tolerate missing trailing '|'
       const userId = parts[0]?.trim() || '';
       let cookiesSection = '';
+      
       if (parts.length >= 3) {
-        // Everything after the second pipe until the last pipe belongs to cookies
-        // Some lines may include extra pipes inside c_user value; we will join from index 2 to end and then strip trailing pipe
-        cookiesSection = parts.slice(2).join('|');
-        if (cookiesSection.endsWith('|')) cookiesSection = cookiesSection.slice(0, -1);
+        // Format: userId|shortCode|cookies|token| (or similar)
+        // Cookies are between index 2 and the last part before token
+        // Token typically starts with EAAAA and is the last significant part
+        // Find where token starts (usually the last part that starts with EAAAA)
+        let tokenIndex = parts.length - 1;
+        for (let i = parts.length - 1; i >= 2; i--) {
+          if (parts[i]?.trim().startsWith('EAAAA')) {
+            tokenIndex = i;
+            break;
+          }
+        }
+        
+        // Cookies section is everything from index 2 to tokenIndex (exclusive)
+        if (tokenIndex > 2) {
+          cookiesSection = parts.slice(2, tokenIndex).join('|');
+        } else {
+          // If no token found, take everything after index 2 except last empty part
+          const sliceEnd = parts[parts.length - 1]?.trim() === '' ? parts.length - 1 : parts.length;
+          cookiesSection = parts.slice(2, sliceEnd).join('|');
+        }
+        
+        // Remove trailing pipe if present
+        if (cookiesSection.endsWith('|')) {
+          cookiesSection = cookiesSection.slice(0, -1);
+        }
       } else {
         // If the line seems already reduced (no pipes like the source), treat all as cookie section
         cookiesSection = line;
@@ -155,11 +176,42 @@ export default function Home() {
   };
 
   const handleCopyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text).then(() => {
-      alert('Đã copy vào clipboard!');
-    }).catch(() => {
-      alert('Không thể copy vào clipboard');
-    });
+    // Check if clipboard API is available
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => {
+        alert('Đã copy vào clipboard!');
+      }).catch(() => {
+        // Fallback to old method if clipboard API fails
+        fallbackCopyTextToClipboard(text);
+      });
+    } else {
+      // Fallback for browsers that don't support clipboard API
+      fallbackCopyTextToClipboard(text);
+    }
+  };
+
+  const fallbackCopyTextToClipboard = (text: string) => {
+    const textArea = document.createElement('textarea');
+    textArea.value = text;
+    textArea.style.position = 'fixed';
+    textArea.style.left = '-999999px';
+    textArea.style.top = '-999999px';
+    document.body.appendChild(textArea);
+    textArea.focus();
+    textArea.select();
+    
+    try {
+      const successful = document.execCommand('copy');
+      if (successful) {
+        alert('Đã copy vào clipboard!');
+      } else {
+        alert('Không thể copy vào clipboard. Vui lòng copy thủ công.');
+      }
+    } catch {
+      alert('Không thể copy vào clipboard. Vui lòng copy thủ công.');
+    } finally {
+      document.body.removeChild(textArea);
+    }
   };
 
   return (
